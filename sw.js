@@ -1,5 +1,5 @@
 // Service Worker for Delivery Navi PWA (Network-First strategy to ensure latest privacy-cleared code)
-const CACHE_NAME = 'delivery-navi-v10-rules-skip';
+const CACHE_NAME = 'delivery-navi-v11-gas-sync';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
@@ -35,6 +35,12 @@ self.addEventListener('activate', (event) => {
 // Network-First for HTML/Manifest to immediately update UI, Cache-Fallback for offline
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
+
+  // Cross-origin (GAS APIなど): 常にネットワーク直通。キャッシュすると古い進捗を返すため不可
+  if (url.origin !== self.location.origin) {
+    event.respondWith(fetch(event.request));
+    return;
+  }
   
   // HTML or navigation requests: Network first, fall back to cache
   if (event.request.mode === 'navigate' || url.pathname.endsWith('.html') || url.pathname.endsWith('/')) {

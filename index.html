@@ -598,6 +598,9 @@
           <button onclick="markCurrentSkip()" class="g-btn g-btn-skip" title="今年は配布しない人と記録する場合">
             <span>🚫</span><span>配らない</span>
           </button>
+          <button onclick="unmarkCurrent()" id="btnUnmark" class="g-btn" style="background:#fff7ed; color:#9a3412; border:1.5px solid #fdba74; flex:0.55; display:none;" title="このお客様の配布記録を未訪問に戻す">
+            <span>↩️</span><span>解除</span>
+          </button>
         </div>
       </section>
 
@@ -674,6 +677,22 @@
           </button>
         </div>
 
+        <!-- ☁️ GAS Realtime Sync Settings -->
+        <div style="background:#eef2ff; border:1px solid #c7d2fe; border-radius:10px; padding:10px; margin-bottom:10px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+            <span style="font-size:11px; font-weight:800; color:#3730a3;">☁️ GASリアルタイム同期（任意）</span>
+            <label style="display:flex; align-items:center; gap:5px; font-size:10.5px; font-weight:800; color:#334155; cursor:pointer;">
+              <input type="checkbox" id="gasEnabledToggle" onchange="saveGasSettings()"> ON/OFF
+            </label>
+          </div>
+          <div style="font-size:9.5px; color:#64748b; margin-bottom:6px;">Code.gsをウェブアプリデプロイして発行されるURLを入力すると、配布結果がスプレッドシートへ即時送信され、起動時にサーバーの済/配らないを優先取り込みます。未設定なら従来通りオフライン動作です。</div>
+          <input id="gasUrlInput" type="url" placeholder="https://script.google.com/macros/s/.../exec" style="width:100%; padding:7px 8px; border:1px solid #cbd5e1; border-radius:8px; font-size:11px; margin-bottom:6px;" autocomplete="off">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+            <span id="gasSyncStatus" style="font-size:9.5px; color:#64748b;">☁️ 未設定（従来通りローカル動作）</span>
+            <button onclick="saveGasSettings(true)" style="background:#4f46e5; color:#fff; border:none; padding:7px 12px; border-radius:8px; font-size:11px; font-weight:800; cursor:pointer; flex-shrink:0;">💾 保存して今すぐ接続テスト</button>
+          </div>
+        </div>
+
         <!-- System Reset / Clear -->
         <button onclick="clearAllLocalData()" style="width:100%; background:#fee2e2; border:1px solid #fca5a5; color:#991b1b; padding:8px; border-radius:8px; font-size:11px; font-weight:700; cursor:pointer;">
           🗑️ 全案件と端末データを初期化
@@ -716,6 +735,7 @@
     ];
 
     window.addEventListener('DOMContentLoaded', () => {
+      loadGasSettings();
       initGPS();
       initProjects();
 
@@ -945,6 +965,9 @@
       const elPhone = document.getElementById('btnCallPhone');
       if (elPhone) elPhone.href = `tel:${t.phone || ''}`;
 
+      const elUnmark = document.getElementById('btnUnmark');
+      if (elUnmark) elUnmark.style.display = (t.done === 1 || t.doneType === 'absent' || t.doneType === 'skip') ? 'flex' : 'none';
+
       // Update In-App Map if open
       if (isInAppSplitOpen) {
         updateInAppMapUrl(t.addr);
@@ -1102,6 +1125,7 @@
       currentFocusTarget.done = 1;
       currentFocusTarget.doneType = type;
       currentFocusTarget.time = timeStr;
+      gasPost(currentFocusTarget, 1, type);
 
       if (type === 'hand') showToast(`🎁 ${currentFocusTarget.name} 様へ手渡し完了！(${timeStr})`);
       else showToast(`📬 ${currentFocusTarget.name} 様のポストへ投函完了！(${timeStr})`);
@@ -1126,6 +1150,7 @@
       currentFocusTarget.done = 0;
       currentFocusTarget.doneType = 'absent';
       currentFocusTarget.time = timeStr;
+      gasPost(currentFocusTarget, 0, 'absent');
 
       showToast(`⚠️ ${currentFocusTarget.name} 様 不在を記録しました`);
 
@@ -1144,6 +1169,7 @@
 
       currentFocusTarget.done = 0;
       currentFocusTarget.doneType = 'skip';
+      gasPost(currentFocusTarget, 0, 'skip');
 
       showToast(`🚫 ${currentFocusTarget.name} 様を「配らない」にしました（候補から除外）`);
 
@@ -1284,6 +1310,7 @@
     function openSetupModal() {
       saveCurrentProjectData();
       renderProjectModalList();
+      updateGasStatusLine();
       document.getElementById('setupModal').classList.remove('hidden');
     }
 
@@ -1343,6 +1370,7 @@
         }
 
         loadActiveProjectData();
+        gasSyncOnLoad();
 
       } catch (e) {
         console.error("Project init error:", e);
@@ -1424,6 +1452,7 @@
       activeProjectId = targetId;
       localStorage.setItem(ACTIVE_PROJ_KEY, activeProjectId);
       loadActiveProjectData();
+      gasSyncOnLoad();
 
       closeSetupModal();
       const curProj = getActiveProject();
@@ -1625,6 +1654,187 @@
     function saveCache() {
       saveCurrentProjectData();
     }
+
+    // =========================================================================
+    // ☁️ GASリアルタイム同期モード（任意。未設定時は完全従来動作）
+    // =========================================================================
+    const GAS_URL_KEY = 'yoshimachi_gas_url';
+    const GAS_ENABLED_KEY = 'yoshimachi_gas_enabled';
+    const GAS_QUEUE_KEY = 'yoshimachi_gas_queue';
+    let gasUrl = '';
+    let gasEnabled = false;
+    let gasErrorShown = false;   // エラー通知は1回だけ
+    let gasLastSyncLabel = '';
+
+    // 検証用フック（最小）: 同期イベントの記録
+    window.__gasTest = { events: [] };
+    function gasLog(kind, detail) {
+      try {
+        window.__gasTest.events.push({ kind: kind, detail: detail, t: Date.now() });
+        if (window.__gasTest.events.length > 300) window.__gasTest.events.shift();
+      } catch (e) {}
+      console.log('[GAS]', kind, detail);
+    }
+
+    function loadGasSettings() {
+      try {
+        gasUrl = (localStorage.getItem(GAS_URL_KEY) || '').trim();
+        gasEnabled = localStorage.getItem(GAS_ENABLED_KEY) === '1';
+      } catch (e) { gasUrl = ''; gasEnabled = false; }
+    }
+    function gasOn() { return gasEnabled && !!gasUrl; }
+
+    function saveGasSettings(testNow) {
+      const inp = document.getElementById('gasUrlInput');
+      const tog = document.getElementById('gasEnabledToggle');
+      try {
+        if (inp) localStorage.setItem(GAS_URL_KEY, (inp.value || '').trim());
+        if (tog) localStorage.setItem(GAS_ENABLED_KEY, tog.checked ? '1' : '0');
+      } catch (e) {}
+      loadGasSettings();
+      updateGasStatusLine();
+      if (testNow && gasOn()) {
+        gasErrorShown = false;
+        showToast('☁️ GASへ接続テスト中...');
+        gasSyncOnLoad();
+      } else if (testNow) {
+        showToast('☁️ URLを入力してONにしてからテストしてください');
+      } else {
+        showToast(gasOn() ? '☁️ GAS同期 ON' : '☁️ GAS同期 OFF（従来通りローカル動作）');
+      }
+    }
+
+    function updateGasStatusLine() {
+      const el = document.getElementById('gasSyncStatus');
+      if (!el) return;
+      const qn = gasLoadQueue().length;
+      if (!gasOn()) {
+        el.textContent = gasUrl ? '☁️ 同期OFF（URL保存済み・従来通りローカル動作）' : '☁️ 未設定（従来通りローカル動作）';
+      } else {
+        el.textContent = `☁️ 同期ON${gasLastSyncLabel ? ' / 前回同期 ' + gasLastSyncLabel : ''}${qn ? ' / 再送待ち ' + qn + '件' : ''}`;
+      }
+      const inp = document.getElementById('gasUrlInput');
+      const tog = document.getElementById('gasEnabledToggle');
+      if (inp && document.activeElement !== inp) inp.value = gasUrl;
+      if (tog) tog.checked = gasEnabled;
+    }
+
+    function gasNoticeError(msg) {
+      gasLog('error', String(msg));
+      if (!gasErrorShown) {
+        gasErrorShown = true;
+        showToast('☁️ GASに接続できませんでした。従来通りローカルで動作します');
+      }
+      updateGasStatusLine();
+    }
+
+    // GASは text/plain で返ることがあるので text() → JSON.parse
+    function gasFetchJson(url, options) {
+      const opt = Object.assign({ mode: 'cors', redirect: 'follow', cache: 'no-store' }, options || {});
+      return fetch(url, opt).then(res => res.text()).then(text => JSON.parse(text));
+    }
+
+    // 起動/案件ロード時: doGet でサーバー状態を優先マージ（失敗時は無音フォールバック）
+    function gasSyncOnLoad() {
+      if (!gasOn()) return;
+      gasFetchJson(gasUrl).then(data => {
+        if (!data || !Array.isArray(data.customers)) { gasNoticeError('doGet の形式が不正'); return; }
+        const byId = {};
+        data.customers.forEach(sc => { byId[String(sc.id)] = sc; });
+        let changed = 0;
+        customers.forEach(c => {
+          const sc = byId[String(c.id)];
+          if (!sc) return;
+          if (sc.doneType === 'skip') {
+            if (c.doneType !== 'skip') { c.done = 0; c.doneType = 'skip'; changed++; }
+          } else if (Number(sc.done) === 1) {
+            const dt = (sc.doneType === 'post') ? 'post' : 'hand';
+            if (c.done !== 1 || c.doneType === 'skip' || c.doneType === 'absent') { c.done = 1; c.doneType = dt; changed++; }
+          } else if (sc.doneType === 'absent') {
+            if (c.done !== 1 && c.doneType !== 'absent') { c.done = 0; c.doneType = 'absent'; changed++; }
+          }
+        });
+        gasLastSyncLabel = new Date().toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' });
+        gasLog('merge', { server: data.customers.length, changed: changed });
+        if (changed > 0) {
+          recalculateDistances();
+          showToast(`☁️ GASサーバーから${changed}件の進捗を取り込みました`, '✅');
+        }
+        updateGasStatusLine();
+        gasFlushQueue();
+      }).catch(err => gasNoticeError(err));
+    }
+
+    // マーク操作の鉤: doPost 即時送信（失敗時は再送キュー保存、UIはローカル状態として反映済み）
+    function gasPost(c, status, type) {
+      if (!gasOn() || !c || !c.row) return;
+      const payload = { row: c.row, status: status, type: type };
+      gasLog('post', payload);
+      gasFetchJson(gasUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },  // preflight回避
+        body: JSON.stringify(payload)
+      }).then(data => {
+        if (data && data.success) {
+          gasLastSyncLabel = new Date().toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' });
+          gasLog('post-ok', payload);
+        } else {
+          gasEnqueue(payload);
+          gasNoticeError((data && data.error) || 'doPost失敗');
+        }
+        updateGasStatusLine();
+      }).catch(err => {
+        gasEnqueue(payload);
+        gasNoticeError(err);
+      });
+    }
+
+    // オフライン再送キュー (localStorage: yoshimachi_gas_queue)
+    function gasLoadQueue() { try { const q = JSON.parse(localStorage.getItem(GAS_QUEUE_KEY) || '[]'); return Array.isArray(q) ? q : []; } catch (e) { return []; } }
+    function gasSaveQueue(q) { try { localStorage.setItem(GAS_QUEUE_KEY, JSON.stringify(q.slice(-200))); } catch (e) {} }
+    function gasEnqueue(payload) {
+      const q = gasLoadQueue();
+      q.push(payload);
+      gasSaveQueue(q);
+      gasLog('enqueue', payload);
+      updateGasStatusLine();
+    }
+    function gasFlushQueue() {
+      if (!gasOn()) return;
+      const q = gasLoadQueue();
+      if (!q.length) return;
+      const failed = [];
+      let chain = Promise.resolve();
+      q.forEach(payload => {
+        chain = chain.then(() => gasFetchJson(gasUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify(payload)
+        }).then(data => { if (!(data && data.success)) failed.push(payload); }).catch(() => failed.push(payload)));
+      });
+      chain.then(() => {
+        gasSaveQueue(failed);
+        const sent = q.length - failed.length;
+        gasLog('flush', { sent: sent, failed: failed.length });
+        if (sent > 0) showToast(`☁️ ためた${sent}件をGASへ再送しました`, '✅');
+        updateGasStatusLine();
+      });
+    }
+    window.addEventListener('online', () => { if (gasOn()) gasFlushQueue(); });
+
+    // ↩️ 解除: 配布記録を未訪問に戻す（doPost type='reset'）
+    function unmarkCurrent() {
+      if (!currentFocusTarget) return;
+      currentFocusTarget.done = 0;
+      currentFocusTarget.doneType = 'none';
+      currentFocusTarget.time = '';
+      showToast(`↩️ ${currentFocusTarget.name} 様を未訪問に戻しました`);
+      gasPost(currentFocusTarget, 0, 'reset');
+      renderFocusCard();
+      renderList();
+      updateProgress();
+    }
+
 
     // =========================================================================
     // 🎯 条件絞り込み: 3ステップ条件づくり（年数 × 最低購入金額）＋プリセット
