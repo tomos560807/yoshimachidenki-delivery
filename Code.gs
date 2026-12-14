@@ -27,8 +27,29 @@ const TARGET_SHEET_NAME = "シート";
 function onOpen() {
   SpreadsheetApp.getUi()
     .createMenu("📍 配布ナビ管理")
-    .addItem("重複座標をGoogleマップ精度で補正", "fixDuplicateCoordsWithGoogleMaps")
+    .addItem("重複・未測位座標をGoogleマップ精度で補正", "fixDuplicateCoordsWithGoogleMaps")
+    .addItem("⏰ 毎日自動測位トリガーを設定 (朝8時)", "setupAutoGeocodeTrigger")
     .addToUi();
+}
+
+/**
+ * 毎日朝8時〜9時に自動で fixDuplicateCoordsWithGoogleMaps を実行するトリガーを登録
+ */
+function setupAutoGeocodeTrigger() {
+  const fn = "fixDuplicateCoordsWithGoogleMaps";
+  const triggers = ScriptApp.getProjectTriggers();
+  for (let i = 0; i < triggers.length; i++) {
+    if (triggers[i].getHandlerFunction() === fn) {
+      ScriptApp.deleteTrigger(triggers[i]);
+    }
+  }
+  ScriptApp.newTrigger(fn).timeBased().everyDays(1).atHour(8).create();
+  const msg = "⏰ 毎日朝8時〜9時に新客・重複座標を自動測位するトリガーを設定しました！";
+  try {
+    SpreadsheetApp.getUi().alert(msg);
+  } catch (e) {
+    Logger.log(msg);
+  }
 }
 
 /**
