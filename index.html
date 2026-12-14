@@ -16,6 +16,9 @@
 
   <!-- Local SheetJS (Zero external CDN dependency, 100% offline capable) -->
   <script src="xlsx.full.min.js"></script>
+  <!-- Leaflet for Aerial Photo Map + Real-time Self GPS Marker -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 
   <style>
     /* 100% Pure CSS - Optimized for Android Split-Screen & One-Handed Operation */
@@ -166,7 +169,17 @@
       border-radius: 6px;
       border: 1px solid rgba(255,255,255,0.2);
       cursor: pointer;
-      z-index: 10;
+      z-index: 1000;
+    }
+    .leaflet-tooltip.navi-pin-label {
+      background: rgba(15, 23, 42, 0.88);
+      color: #fff;
+      border: 1px solid rgba(255,255,255,0.4);
+      font-size: 10px;
+      font-weight: 800;
+      padding: 1px 5px;
+      border-radius: 4px;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.4);
     }
 
     /* ==========================================================================
@@ -552,7 +565,8 @@
       <!-- 1. Embedded Split Google Maps / MyMap Area (Optional In-App) -->
       <div id="inAppMapArea" class="inapp-map-area">
         <button onclick="openExternalGoogleMaps()" class="inapp-map-overlay-btn">↗ Googleマップアプリで開く</button>
-        <iframe id="inAppMapFrame" class="inapp-map-iframe" src="about:blank"></iframe>
+        <div id="inAppLeafletMap" style="width:100%; height:100%; z-index:1;"></div>
+        <iframe id="inAppMapFrame" class="inapp-map-iframe" style="display:none;" src="about:blank"></iframe>
       </div>
 
       <!-- 2. Split-Screen Focus Target Card (Thumb-Friendly, Giant Buttons) -->
@@ -1124,6 +1138,7 @@
       if (isInAppSplitOpen) {
         mapArea.style.display = 'block';
         btnTxt.textContent = "スプリット閉じる";
+        if (leafletMap) setTimeout(() => leafletMap.invalidateSize(), 60);
         if (currentFocusTarget) updateInAppMapUrl(currentFocusTarget.addr);
       } else {
         mapArea.style.display = 'none';
@@ -1131,13 +1146,105 @@
       }
     }
 
+    let leafletMap = null;
+    let leafletSelfMarker = null;
+    let leafletSelfHalo = null;
+    let leafletTargetMarker = null;
+    let leafletRouteLine = null;
+    let lastMapTargetId = null;
+
+    function ensureLeafletMap() {
+      if (!window.L) return null;
+      if (leafletMap) return leafletMap;
+      const el = document.getElementById('inAppLeafletMap');
+      if (!el) return null;
+      leafletMap = L.map(el, { zoomControl: false, attributionControl: false });
+      // 国土地理院 全国最新写真（シームレス航空写真）
+      L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg', {
+        maxNativeZoom: 18,
+        maxZoom: 19
+      }).addTo(leafletMap);
+      return leafletMap;
+    }
+
+    function refreshInAppMyLocation() {
+      if (!isInAppSplitOpen || !leafletMap || !currentGPS || !currentGPS.lat) return;
+      const me = [currentGPS.lat, currentGPS.lng];
+      if (!leafletSelfHalo) {
+        leafletSelfHalo = L.circleMarker(me, {
+          radius: 13, color: '#3b82f6', weight: 1, fillColor: '#3b82f6', fillOpacity: 0.22
+        }).addTo(leafletMap);
+      } else {
+        leafletSelfHalo.setLatLng(me);
+      }
+      if (!leafletSelfMarker) {
+        leafletSelfMarker = L.circleMarker(me, {
+          radius: 6, color: '#ffffff', weight: 2.5, fillColor: '#2563eb', fillOpacity: 1
+        }).addTo(leafletMap).bindTooltip('現在地', { direction: 'top', offset: [0, -6], className: 'navi-pin-label' });
+      } else {
+        leafletSelfMarker.setLatLng(me);
+      }
+      if (currentFocusTarget && currentFocusTarget.coords && currentFocusTarget.coords.lat) {
+        const dest = [currentFocusTarget.coords.lat, currentFocusTarget.coords.lng];
+        if (!leafletRouteLine) {
+          leafletRouteLine = L.polyline([me, dest], { color: '#38bdf8', weight: 2.5, dashArray: '5, 5', opacity: 0.9 }).addTo(leafletMap);
+        } else {
+          leafletRouteLine.setLatLngs([me, dest]);
+        }
+      }
+    }
+
     function updateInAppMapUrl(addr) {
+      const mapDiv = document.getElementById('inAppLeafletMap');
       const frame = document.getElementById('inAppMapFrame');
-      const q = (currentFocusTarget && currentFocusTarget.coords && currentFocusTarget.coords.lat)
-        ? `${currentFocusTarget.coords.lat},${currentFocusTarget.coords.lng}`
-        : encodeURIComponent(addr);
-      // t=k: 衛星写真, z=18: 建物が判別しやすいズーム
-      frame.src = `https://www.google.com/maps?q=${q}&t=k&z=18&output=embed`;
+      const hasTargetCoords = !!(currentFocusTarget && currentFocusTarget.coords && currentFocusTarget.coords.lat);
+
+      if (window.L && hasTargetCoords) {
+        if (mapDiv) mapDiv.style.display = 'block';
+        if (frame) frame.style.display = 'none';
+        const map = ensureLeafletMap();
+        if (!map) return;
+
+        const dest = [currentFocusTarget.coords.lat, currentFocusTarget.coords.lng];
+        const label = `${currentFocusTarget.name} 様`;
+        if (!leafletTargetMarker) {
+          leafletTargetMarker = L.circleMarker(dest, {
+            radius: 8, color: '#ffffff', weight: 2.5, fillColor: '#ef4444', fillOpacity: 1
+          }).addTo(map).bindTooltip(label, { permanent: true, direction: 'top', offset: [0, -8], className: 'navi-pin-label' });
+        } else {
+          leafletTargetMarker.setLatLng(dest);
+          leafletTargetMarker.setTooltipContent(label);
+        }
+
+        refreshInAppMyLocation();
+        map.invalidateSize();
+
+        const targetChanged = (lastMapTargetId !== currentFocusTarget.id);
+        lastMapTargetId = currentFocusTarget.id;
+
+        if (targetChanged || !map.getCenter()) {
+          if (currentGPS && currentGPS.lat) {
+            const distKm = calcDistanceKm(currentGPS.lat, currentGPS.lng, dest[0], dest[1]);
+            if (distKm <= 3.0) {
+              const bounds = L.latLngBounds([[currentGPS.lat, currentGPS.lng], dest]);
+              map.fitBounds(bounds, { padding: [26, 26], maxZoom: 18 });
+              return;
+            }
+          }
+          map.setView(dest, 17);
+        }
+        return;
+      }
+
+      // フォールバック: Leaflet未読込または座標なし時のみGoogleマップ埋め込み
+      if (mapDiv) mapDiv.style.display = 'none';
+      if (frame) {
+        frame.style.display = 'block';
+        const q = hasTargetCoords
+          ? `${currentFocusTarget.coords.lat},${currentFocusTarget.coords.lng}`
+          : encodeURIComponent(addr);
+        frame.src = `https://www.google.com/maps?q=${q}&t=k&z=18&output=embed`;
+      }
     }
 
     // =========================================================================
