@@ -1740,31 +1740,125 @@
       return fetch(url, opt).then(res => res.text()).then(text => JSON.parse(text));
     }
 
-    // 起動/案件ロード時: doGet でサーバー状態を優先マージ（失敗時は無音フォールバック）
+    // サーバー顧客1件をアプリ内形式へ変換
+    function mapGasCustomer(sc, idx) {
+      const isDone = Number(sc.done) === 1;
+      const dt = sc.doneType || (isDone ? 'hand' : 'none');
+      return {
+        seq: idx + 1,
+        row: sc.row,
+        id: sc.id,
+        name: String(sc.name || '').trim(),
+        kana: String(sc.kana || '').trim(),
+        zip: String(sc.zip || '').trim(),
+        addr: String(sc.addr || '').trim(),
+        phone: String(sc.phone || '').trim(),
+        rank: String(sc.rank || 'C').trim(),
+        rfm: String(sc.rfm || '').trim(),
+        r: String(sc.r || '').trim(),
+        f: Number(sc.f) || 0,
+        m: Number(sc.m) || 0,
+        coords: (sc.coords && sc.coords.lat && sc.coords.lng) ? { lat: Number(sc.coords.lat), lng: Number(sc.coords.lng) } : null,
+        done: isDone ? 1 : 0,
+        doneType: dt,
+        memo: String(sc.memo || '').trim(),
+        time: String(sc.timestamp || '').trim()
+      };
+    }
+
+    // 起動/案件ロード時: doGet でサーバー状態をフル同期（Excel読み込み不要で完結）
     function gasSyncOnLoad() {
       if (!gasOn()) return;
       gasFetchJson(gasUrl).then(data => {
         if (!data || !Array.isArray(data.customers)) { gasNoticeError('doGet の形式が不正'); return; }
+        const GAS_PROJ_ID = 'proj_gas_live';
+        const mapped = data.customers.map((sc, idx) => mapGasCustomer(sc, idx));
+
+        // サンプル案件またはGASライブ案件が開かれている場合は、サーバーデータで丸ごと置き換え（Excel不要）
+        if (activeProjectId === SAMPLE_PROJ_ID || activeProjectId === GAS_PROJ_ID) {
+          let gasProj = projectsMeta.find(p => p.id === GAS_PROJ_ID);
+          if (!gasProj) {
+            gasProj = {
+              id: GAS_PROJ_ID,
+              name: "☁️ 配布ナビ (GAS自動同期)",
+              fileName: "Googleスプレッドシート直結",
+              total: mapped.length,
+              done: mapped.filter(x => x.done === 1).length,
+              updatedAt: new Date().toLocaleDateString('ja-JP'),
+              isSample: false
+            };
+            projectsMeta.unshift(gasProj);
+          }
+          activeProjectId = GAS_PROJ_ID;
+          customers = mapped;
+          currentFocusTarget = null;
+          saveProjectsMeta();
+          saveCurrentProjectData();
+          updateProjectHeaderDisplay(gasProj);
+          recalculateDistances();
+          gasLastSyncLabel = new Date().toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' });
+          gasLog('full-sync', { server: mapped.length });
+          showToast(`☁️ スプレッドシートから${mapped.length}件を同期しました`, '✅');
+          updateGasStatusLine();
+          gasFlushQueue();
+          return;
+        }
+
+        // 既存Excel案件を開いている場合も、進捗・座標・ランク・購買履歴・対象外を最新化
         const byId = {};
-        data.customers.forEach(sc => { byId[String(sc.id)] = sc; });
+        mapped.forEach(sc => { byId[String(sc.id)] = sc; });
+        const seen = new Set();
         let changed = 0;
+
         customers.forEach(c => {
           const sc = byId[String(c.id)];
-          if (!sc) return;
+          if (!sc) {
+            if (c.done !== 1 && c.doneType !== 'skip') {
+              c.doneType = 'skip';
+              changed++;
+            }
+            return;
+          }
+          seen.add(String(c.id));
+          c.row = sc.row;
+          c.addr = sc.addr || c.addr;
+          c.phone = sc.phone || c.phone;
+          c.rank = sc.rank || c.rank;
+          c.rfm = sc.rfm || c.rfm;
+          c.r = sc.r || c.r;
+          c.f = sc.f;
+          c.m = sc.m;
+          if (sc.coords) c.coords = sc.coords;
+
           if (sc.doneType === 'skip') {
             if (c.doneType !== 'skip') { c.done = 0; c.doneType = 'skip'; changed++; }
-          } else if (Number(sc.done) === 1) {
+          } else if (sc.done === 1) {
             const dt = (sc.doneType === 'post') ? 'post' : 'hand';
-            if (c.done !== 1 || c.doneType === 'skip' || c.doneType === 'absent') { c.done = 1; c.doneType = dt; changed++; }
+            if (c.done !== 1 || c.doneType !== dt) { c.done = 1; c.doneType = dt; changed++; }
           } else if (sc.doneType === 'absent') {
             if (c.done !== 1 && c.doneType !== 'absent') { c.done = 0; c.doneType = 'absent'; changed++; }
+          } else if (c.done === 1 || c.doneType === 'skip' || c.doneType === 'absent') {
+            c.done = 0; c.doneType = 'none'; changed++;
           }
         });
+
+        // サーバー側で新規追加された顧客を取り込む
+        mapped.forEach(sc => {
+          if (!seen.has(String(sc.id))) {
+            sc.seq = customers.length + 1;
+            customers.push(sc);
+            changed++;
+          }
+        });
+
+        saveCurrentProjectData();
+        recalculateDistances();
         gasLastSyncLabel = new Date().toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' });
-        gasLog('merge', { server: data.customers.length, changed: changed });
+        gasLog('merge', { server: mapped.length, changed: changed });
         if (changed > 0) {
-          recalculateDistances();
-          showToast(`☁️ GASサーバーから${changed}件の進捗を取り込みました`, '✅');
+          showToast(`☁️ GASサーバーから${changed}件を更新しました`, '✅');
+        } else {
+          showToast(`☁️ GASサーバーと同期完了（最新です）`, '✅');
         }
         updateGasStatusLine();
         gasFlushQueue();

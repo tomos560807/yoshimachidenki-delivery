@@ -1,5 +1,5 @@
 // Service Worker for Delivery Navi PWA (Network-First strategy to ensure latest privacy-cleared code)
-const CACHE_NAME = 'delivery-navi-v13-gas-sync';
+const CACHE_NAME = 'delivery-navi-v14-gas-fullsync';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
