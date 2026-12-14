@@ -738,6 +738,7 @@
     window.addEventListener('DOMContentLoaded', () => {
       loadGasSettings();
       initGPS();
+      initBatteryGPSLink();
       initProjects();
 
       // Register PWA Service Worker
@@ -825,23 +826,23 @@
       );
     }
 
-    // Toggle Continuous GPS (Auto ON / OFF)
-    function toggleAutoGPS() {
+    function setAutoGPS(enable, source) {
       const btn = document.getElementById('btnAutoGps');
       const lbl = document.getElementById('lblAutoGps');
 
-      if (!isAutoGpsOn) {
-        // Turn ON
+      if (enable) {
         if (!navigator.geolocation) {
-          showToast("GPSが利用できません", "⚠️");
+          if (source !== 'battery') showToast("GPSが利用できません", "⚠️");
           return;
         }
-
+        if (isAutoGpsOn) {
+          if (source === 'battery' && lbl) lbl.textContent = "自動GPS: ON⚡";
+          return;
+        }
         isAutoGpsOn = true;
-        btn.style.background = "#10b981";
-        btn.style.color = "#fff";
-        lbl.textContent = "自動GPS: ON";
-        showToast("🔋 GPS自動更新を開始しました (移動中に自動計算)", "ℹ️");
+        if (btn) { btn.style.background = "#10b981"; btn.style.color = "#fff"; }
+        if (lbl) lbl.textContent = (source === 'battery') ? "自動GPS: ON⚡" : "自動GPS: ON";
+        showToast(source === 'battery' ? "⚡ 充電開始を検知 → 自動GPSをONにしました" : "🔋 GPS自動更新を開始しました (移動中に自動計算)", "ℹ️");
 
         gpsWatchId = navigator.geolocation.watchPosition(
           (pos) => {
@@ -852,19 +853,36 @@
           (err) => console.log("Watch GPS Notice:", err.message),
           { enableHighAccuracy: false, timeout: 10000, maximumAge: 15000 }
         );
-
       } else {
-        // Turn OFF (Power Saver)
+        if (!isAutoGpsOn) return;
         isAutoGpsOn = false;
         if (gpsWatchId !== null) {
           navigator.geolocation.clearWatch(gpsWatchId);
           gpsWatchId = null;
         }
-        btn.style.background = "#334155";
-        btn.style.color = "#cbd5e1";
-        lbl.textContent = "自動GPS: OFF";
-        showToast("❄️ 省電力モードに切り替えました（発熱・電池消費を停止）", "✅");
+        if (btn) { btn.style.background = "#334155"; btn.style.color = "#cbd5e1"; }
+        if (lbl) lbl.textContent = "自動GPS: OFF";
+        showToast(source === 'battery' ? "🔌 充電終了を検知 → 自動GPSをOFFにしました" : "❄️ 省電力モードに切り替えました（発熱・電池消費を停止）", "✅");
       }
+    }
+
+    // Toggle Continuous GPS (Auto ON / OFF)
+    function toggleAutoGPS() {
+      setAutoGPS(!isAutoGpsOn, 'manual');
+    }
+
+    // 充電連動: 充電中は自動GPS ON、外したらOFF (Android Chrome等のBattery API対応端末)
+    function initBatteryGPSLink() {
+      if (!navigator.getBattery) return;
+      navigator.getBattery().then((battery) => {
+        const syncWithBattery = () => {
+          setAutoGPS(!!battery.charging, 'battery');
+        };
+        if (battery.charging) {
+          syncWithBattery();
+        }
+        battery.addEventListener('chargingchange', syncWithBattery);
+      }).catch(() => {});
     }
 
     // Harversine Formula (Exact match with VBA CalculateDistance)
