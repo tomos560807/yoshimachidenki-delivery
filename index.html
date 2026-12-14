@@ -1133,8 +1133,11 @@
 
     function updateInAppMapUrl(addr) {
       const frame = document.getElementById('inAppMapFrame');
-      // Google Maps Embed query
-      frame.src = `https://www.google.com/maps?q=${encodeURIComponent(addr)}&output=embed`;
+      const q = (currentFocusTarget && currentFocusTarget.coords && currentFocusTarget.coords.lat)
+        ? `${currentFocusTarget.coords.lat},${currentFocusTarget.coords.lng}`
+        : encodeURIComponent(addr);
+      // t=k: 衛星写真, z=18: 建物が判別しやすいズーム
+      frame.src = `https://www.google.com/maps?q=${q}&t=k&z=18&output=embed`;
     }
 
     // =========================================================================

@@ -1,5 +1,5 @@
 // Service Worker for Delivery Navi PWA (Network-First strategy to ensure latest privacy-cleared code)
-const CACHE_NAME = 'delivery-navi-v16-compact-map';
+const CACHE_NAME = 'delivery-navi-v17-satellite-map';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
