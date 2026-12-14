@@ -962,10 +962,19 @@
       customers.sort((a, b) => a.distKm - b.distKm);
       customers.forEach((c, idx) => c.seq = idx + 1);
 
-      // Select the closest unvisited customer as focus target
-      // (If all are done, fallback to the closest customer)
-      const closestUnvisited = customers.find(x => x.done === 0 && !isSkip(x) && passesRule(x));
-      currentFocusTarget = closestUnvisited || customers[0] || null;
+      // すでに未完了のお客さんが選択中なら自動GPS更新でも選択を維持する
+      if (currentFocusTarget) {
+        const stillSame = customers.find(x => String(x.id) === String(currentFocusTarget.id));
+        if (stillSame && stillSame.done === 0 && !isSkip(stillSame)) {
+          currentFocusTarget = stillSame;
+        } else {
+          const closestUnvisited = customers.find(x => x.done === 0 && !isSkip(x) && passesRule(x));
+          currentFocusTarget = closestUnvisited || customers[0] || null;
+        }
+      } else {
+        const closestUnvisited = customers.find(x => x.done === 0 && !isSkip(x) && passesRule(x));
+        currentFocusTarget = closestUnvisited || customers[0] || null;
+      }
       updateFilterBadge();
 
       renderFocusCard();
@@ -1227,11 +1236,11 @@
             const distKm = calcDistanceKm(currentGPS.lat, currentGPS.lng, dest[0], dest[1]);
             if (distKm <= 3.0) {
               const bounds = L.latLngBounds([[currentGPS.lat, currentGPS.lng], dest]);
-              map.fitBounds(bounds, { padding: [26, 26], maxZoom: 18 });
+              map.fitBounds(bounds, { padding: [26, 26], maxZoom: 18, animate: false });
               return;
             }
           }
-          map.setView(dest, 17);
+          map.setView(dest, 17, { animate: false });
         }
         return;
       }

@@ -1,5 +1,5 @@
 // Service Worker for Delivery Navi PWA (Network-First strategy to ensure latest privacy-cleared code)
-const CACHE_NAME = 'delivery-navi-v18-leaflet-gps';
+const CACHE_NAME = 'delivery-navi-v19-keep-selection';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
