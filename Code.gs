@@ -22,6 +22,89 @@
 const TARGET_SHEET_NAME = "シート";
 
 /**
+ * スプレッドシートを開いたときにカスタムメニューを追加
+ */
+function onOpen() {
+  SpreadsheetApp.getUi()
+    .createMenu("📍 配布ナビ管理")
+    .addItem("重複座標をGoogleマップ精度で補正", "fixDuplicateCoordsWithGoogleMaps")
+    .addToUi();
+}
+
+/**
+ * 同じGPS座標(Q列)に2件以上重なっている行を、Googleマップのジオコーダで1軒ずつ再取得する
+ */
+function fixDuplicateCoordsWithGoogleMaps() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss.getSheetByName(TARGET_SHEET_NAME);
+  if (!sheet) return;
+
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 8) return;
+
+  const range = sheet.getRange(8, 1, lastRow - 7, 20);
+  const values = range.getValues();
+
+  // Q列(index 16)の重複カウント
+  const coordCounts = {};
+  for (let i = 0; i < values.length; i++) {
+    const gps = String(values[i][16] || "").trim();
+    if (gps) coordCounts[gps] = (coordCounts[gps] || 0) + 1;
+  }
+
+  const geocoder = Maps.newGeocoder().setRegion("jp").setLanguage("ja");
+  const addrCache = {};
+  const startMs = Date.now();
+  let updated = 0;
+  let checked = 0;
+
+  for (let i = 0; i < values.length; i++) {
+    // 4分30秒を超えたら安全に中断
+    if (Date.now() - startMs > 270000) break;
+
+    const planFlag = values[i][4]; // E列
+    const addr = String(values[i][9] || "").trim(); // J列
+    const gps = String(values[i][16] || "").trim(); // Q列
+    if (!addr) continue;
+    // 配布予定=1、またはQ列が空、または2件以上重複している行を対象
+    const isDup = gps && coordCounts[gps] >= 2;
+    if (!isDup && gps) continue;
+    if (planFlag !== 1 && planFlag !== "1" && !isDup) continue;
+
+    checked++;
+    let newGps = addrCache[addr];
+    if (newGps === undefined) {
+      try {
+        const res = geocoder.geocode(addr);
+        if (res && res.status === "OK" && res.results && res.results.length > 0) {
+          const loc = res.results[0].geometry.location;
+          newGps = loc.lat.toFixed(6) + ", " + loc.lng.toFixed(6);
+        } else {
+          newGps = "";
+        }
+        Utilities.sleep(120);
+      } catch (e) {
+        newGps = "";
+      }
+      addrCache[addr] = newGps;
+    }
+
+    if (newGps && newGps !== gps) {
+      sheet.getRange(i + 8, 17).setValue(newGps);
+      updated++;
+    }
+  }
+
+  SpreadsheetApp.flush();
+  const msg = "重複座標のGoogleマップ補正が完了しました（確認: " + checked + "件 / 更新: " + updated + "件）";
+  try {
+    SpreadsheetApp.getUi().alert(msg);
+  } catch (e) {
+    Logger.log(msg);
+  }
+}
+
+/**
  * 顧客一覧取得 API (GETリクエスト)
  * 配布予定（E列 = 1）のお客さんデータを抽出し、JSONでアプリへ返します。
  */
