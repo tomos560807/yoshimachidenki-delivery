@@ -75,10 +75,10 @@ function doGet(e) {
       else if (procMemo.indexOf("不在") > -1) doneType = "absent";
       else if (doneFlag === 1 || doneFlag === "1") doneType = "hand";
 
-      // 配布予定が 1 の顧客、または氏名が入力されている行を対象とする
-      if (custName && (planFlag === 1 || planFlag === "1" || planFlag === "")) {
+      // 配布予定が 1 の顧客、または済・配らないの顧客を対象とする
+      const isDone = (doneFlag === 1 || doneFlag === "1");
+      if (custName && (planFlag === 1 || planFlag === "1" || planFlag === "" || isDone || doneType === "skip")) {
         countTotal++;
-        const isDone = (doneFlag === 1 || doneFlag === "1");
         if (isDone) countDone++;
 
         // GPS座標のパース
@@ -141,19 +141,34 @@ function doPost(e) {
       params = e.parameter;
     }
 
-    const rowNumber = parseInt(params.row, 10);
+    let rowNumber = parseInt(params.row, 10);
+    const custIdParam = (params.id !== undefined && params.id !== null) ? String(params.id).trim() : "";
     const status = parseInt(params.status, 10); // 1 = 完了, 0 = 未完了
     const type = params.type || "hand";         // hand (手渡し), post (投函), absent (不在)
-
-    if (!rowNumber || isNaN(rowNumber)) {
-      return createJsonResponse({ error: "有効な行番号 (row) が指定されていません。" }, 400);
-    }
 
     const ss = SpreadsheetApp.getActiveSpreadsheet();
     const sheet = ss.getSheetByName(TARGET_SHEET_NAME);
     
     if (!sheet) {
       return createJsonResponse({ error: "シートが見つかりません。" }, 404);
+    }
+
+    // 顧客番号(F列)が渡された場合は、行番号ズレ防止のためF列から正確な行番号を検索
+    if (custIdParam) {
+      const lastRow = sheet.getLastRow();
+      if (lastRow >= 8) {
+        const idValues = sheet.getRange(8, 6, lastRow - 7, 1).getValues();
+        for (let i = 0; i < idValues.length; i++) {
+          if (String(idValues[i][0]).trim() === custIdParam) {
+            rowNumber = i + 8;
+            break;
+          }
+        }
+      }
+    }
+
+    if (!rowNumber || isNaN(rowNumber)) {
+      return createJsonResponse({ error: "有効な行番号 (row) または顧客番号 (id) が指定されていません。" }, 400);
     }
 
     const now = new Date();

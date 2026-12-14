@@ -1767,8 +1767,8 @@
 
     // マーク操作の鉤: doPost 即時送信（失敗時は再送キュー保存、UIはローカル状態として反映済み）
     function gasPost(c, status, type) {
-      if (!gasOn() || !c || !c.row) return;
-      const payload = { row: c.row, status: status, type: type };
+      if (!gasOn() || !c || (!c.row && !c.id)) return;
+      const payload = { row: c.row, id: c.id, status: status, type: type };
       gasLog('post', payload);
       gasFetchJson(gasUrl, {
         method: 'POST',
