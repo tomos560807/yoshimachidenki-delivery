@@ -1,5 +1,5 @@
 // Service Worker for Delivery Navi PWA (Network-First strategy to ensure latest privacy-cleared code)
-const CACHE_NAME = 'delivery-navi-v20-nav-by-address';
+const CACHE_NAME = 'delivery-navi-v21-last-buy-badge';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
