@@ -1113,10 +1113,10 @@
       const addr = currentFocusTarget.addr;
       let url = "";
 
-      if (currentFocusTarget.coords && currentFocusTarget.coords.lat) {
+      if (addr && addr.trim()) {
+        url = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(addr.trim())}`;
+      } else if (currentFocusTarget.coords && currentFocusTarget.coords.lat) {
         url = `https://www.google.com/maps/dir/?api=1&destination=${currentFocusTarget.coords.lat},${currentFocusTarget.coords.lng}`;
-      } else {
-        url = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(addr)}`;
       }
 
       showToast(`🧭 Googleマップへ目的地「${currentFocusTarget.name}様」を送信`);
