@@ -1906,7 +1906,7 @@
     const PROX_DIST_KEY = 'yoshimachi_prox_dist_m';
     let proxEnabled = false;
     let proxDistMeters = 100;
-    const proxNotifiedAt = {}; // id -> timestamp(ms)
+    const proxNotifiedDist = {}; // id -> 前回通知した距離(m)
 
     function loadProximitySettings() {
       try {
@@ -2070,16 +2070,28 @@
 
     function checkProximityNotification() {
       if (!proxEnabled || !currentGPS || !currentGPS.lat) return;
-      const now = Date.now();
+
+      // 設定距離+30m以上離れた顧客の通知履歴をリセット（Uターン再接近に対応）
+      Object.keys(proxNotifiedDist).forEach(id => {
+        const c = customers.find(x => String(x.id) === String(id));
+        if (!c || c.done === 1 || isSkip(c) || (c.distKm * 1000) > (proxDistMeters + 30)) {
+          delete proxNotifiedDist[id];
+        }
+      });
+
       const near = customers.find(c =>
         c.done === 0 && !isSkip(c) && passesRule(c) &&
         c.distKm !== undefined && (c.distKm * 1000) <= proxDistMeters
       );
       if (!near) return;
-      const last = proxNotifiedAt[near.id] || 0;
-      if (now - last < 15 * 60 * 1000) return; // 同一顧客は15分クールダウン
-      proxNotifiedAt[near.id] = now;
-      sendSystemProximityAlert(near, Math.round(near.distKm * 1000));
+
+      const distM = Math.round(near.distKm * 1000);
+      const prevDist = proxNotifiedDist[near.id];
+      // 初回接近、または前回通知時から10m以上近づいたときに通知
+      if (prevDist === undefined || distM <= (prevDist - 10)) {
+        proxNotifiedDist[near.id] = distM;
+        sendSystemProximityAlert(near, distM);
+      }
     }
 
     // =========================================================================
