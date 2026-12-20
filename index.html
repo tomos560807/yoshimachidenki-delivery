@@ -710,6 +710,29 @@
           </button>
         </div>
 
+        <!-- 🔔 Proximity Notification Settings -->
+        <div style="background:#f0f9ff; border:1px solid #bae6fd; border-radius:10px; padding:10px; margin-bottom:10px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+            <span style="font-size:11px; font-weight:800; color:#0369a1;">🔔 お客さん接近通知（運転中・裏画面）</span>
+            <label style="display:flex; align-items:center; gap:5px; font-size:10.5px; font-weight:800; color:#334155; cursor:pointer;">
+              <input type="checkbox" id="proxEnabledToggle" onchange="saveProximitySettings(true)"> ON/OFF
+            </label>
+          </div>
+          <div style="font-size:9.5px; color:#64748b; margin-bottom:6px;">充電中などで自動GPSが動いている間、未訪問のお客様に指定距離まで近づくと通知音＆バナーでお知らせします。</div>
+          <div style="display:flex; align-items:center; gap:6px; margin-bottom:6px;">
+            <span style="font-size:10.5px; font-weight:700; color:#334155;">通知距離:</span>
+            <input id="proxDistInput" type="number" min="20" max="1000" step="10" value="100" onchange="saveProximitySettings()" style="width:72px; padding:5px 6px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px; font-weight:800; text-align:right;">
+            <span style="font-size:11px; font-weight:700; color:#334155;">m 以内</span>
+            <button onclick="setProxDistPreset(50)" style="background:#e0f2fe; color:#0369a1; border:none; padding:4px 7px; border-radius:6px; font-size:10px; font-weight:800; cursor:pointer;">50m</button>
+            <button onclick="setProxDistPreset(100)" style="background:#e0f2fe; color:#0369a1; border:none; padding:4px 7px; border-radius:6px; font-size:10px; font-weight:800; cursor:pointer;">100m</button>
+            <button onclick="setProxDistPreset(200)" style="background:#e0f2fe; color:#0369a1; border:none; padding:4px 7px; border-radius:6px; font-size:10px; font-weight:800; cursor:pointer;">200m</button>
+          </div>
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+            <span id="proxStatusText" style="font-size:9.5px; color:#64748b;">🔔 OFF（デフォルト100m）</span>
+            <button onclick="testProximityNotification()" style="background:#0284c7; color:#fff; border:none; padding:6px 10px; border-radius:8px; font-size:10.5px; font-weight:800; cursor:pointer; flex-shrink:0;">🔔 通知テスト</button>
+          </div>
+        </div>
+
         <!-- ☁️ GAS Realtime Sync Settings -->
         <div style="background:#eef2ff; border:1px solid #c7d2fe; border-radius:10px; padding:10px; margin-bottom:10px;">
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
@@ -769,6 +792,7 @@
 
     window.addEventListener('DOMContentLoaded', () => {
       loadGasSettings();
+      loadProximitySettings();
       initGPS();
       initBatteryGPSLink();
       initProjects();
@@ -997,6 +1021,7 @@
       renderFocusCard();
       renderList();
       updateProgress();
+      checkProximityNotification();
     }
 
     function getLastBuyInfo(rVal) {
@@ -1322,6 +1347,7 @@
       renderFocusCard();
       renderList();
       updateProgress();
+      checkProximityNotification();
     }
 
     function markCurrentAbsent() {
@@ -1345,6 +1371,7 @@
       renderFocusCard();
       renderList();
       updateProgress();
+      checkProximityNotification();
     }
 
     function markCurrentSkip() {
@@ -1364,6 +1391,7 @@
       renderFocusCard();
       renderList();
       updateProgress();
+      checkProximityNotification();
     }
 
     function setListFilter(f) {
@@ -1495,6 +1523,7 @@
       saveCurrentProjectData();
       renderProjectModalList();
       updateGasStatusLine();
+      updateProximityUI();
       document.getElementById('setupModal').classList.remove('hidden');
     }
 
@@ -1840,6 +1869,153 @@
     }
 
     // =========================================================================
+    // 🔔 お客さん接近通知（デフォルト100m・バックグラウンド対応）
+    // =========================================================================
+    const PROX_ENABLED_KEY = 'yoshimachi_prox_enabled';
+    const PROX_DIST_KEY = 'yoshimachi_prox_dist_m';
+    let proxEnabled = false;
+    let proxDistMeters = 100;
+    const proxNotifiedAt = {}; // id -> timestamp(ms)
+
+    function loadProximitySettings() {
+      try {
+        proxEnabled = localStorage.getItem(PROX_ENABLED_KEY) === '1';
+        const d = parseInt(localStorage.getItem(PROX_DIST_KEY) || '100', 10);
+        proxDistMeters = (!isNaN(d) && d >= 20 && d <= 2000) ? d : 100;
+      } catch (e) { proxEnabled = false; proxDistMeters = 100; }
+      updateProximityUI();
+    }
+
+    function updateProximityUI() {
+      const tog = document.getElementById('proxEnabledToggle');
+      const inp = document.getElementById('proxDistInput');
+      const st = document.getElementById('proxStatusText');
+      if (tog) tog.checked = proxEnabled;
+      if (inp && document.activeElement !== inp) inp.value = proxDistMeters;
+      if (st) {
+        const perm = ('Notification' in window) ? Notification.permission : 'unsupported';
+        if (!proxEnabled) st.textContent = `🔔 OFF（設定距離: ${proxDistMeters}m）`;
+        else if (perm === 'denied') st.textContent = '⚠️ ブラウザ設定で通知がブロックされています';
+        else st.textContent = `🔔 ON（${proxDistMeters}m以内で通知）`;
+      }
+    }
+
+    function setProxDistPreset(m) {
+      const inp = document.getElementById('proxDistInput');
+      if (inp) inp.value = m;
+      saveProximitySettings(false);
+    }
+
+    function saveProximitySettings(askPerm) {
+      const tog = document.getElementById('proxEnabledToggle');
+      const inp = document.getElementById('proxDistInput');
+      const enabled = tog ? tog.checked : proxEnabled;
+      const dist = inp ? Math.max(20, Math.min(2000, parseInt(inp.value || '100', 10) || 100)) : 100;
+      try {
+        localStorage.setItem(PROX_ENABLED_KEY, enabled ? '1' : '0');
+        localStorage.setItem(PROX_DIST_KEY, String(dist));
+      } catch (e) {}
+      proxEnabled = enabled;
+      proxDistMeters = dist;
+
+      if (enabled && askPerm && ('Notification' in window) && Notification.permission === 'default') {
+        Notification.requestPermission().then(() => updateProximityUI());
+      } else {
+        updateProximityUI();
+      }
+      if (askPerm) {
+        showToast(enabled ? `🔔 接近通知をONにしました (${dist}m以内)` : '🔕 接近通知をOFFにしました');
+      }
+    }
+
+    function playChimeSound() {
+      try {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (!Ctx) return;
+        const ctx = new Ctx();
+        const now = ctx.currentTime;
+        [880, 1174.66].forEach((freq, idx) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, now + idx * 0.14);
+          gain.gain.setValueAtTime(0.18, now + idx * 0.14);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.14 + 0.25);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(now + idx * 0.14);
+          osc.stop(now + idx * 0.14 + 0.26);
+        });
+      } catch (e) {}
+    }
+
+    function sendSystemProximityAlert(c, distM) {
+      const lb = getLastBuyInfo(c.r);
+      const title = `📍 ${c.name} 様の近くです（約 ${distM}m）`;
+      const body = `${c.addr}\nランク${c.rank} / 最終取引: ${lb.text}`;
+      playChimeSound();
+      showToast(title, '🔔');
+
+      if (!('Notification' in window) || Notification.permission !== 'granted') return;
+      const opts = {
+        body: body,
+        icon: 'icon-192.png',
+        badge: 'icon-192.png',
+        tag: `prox-${c.id}`,
+        vibrate: [200, 100, 200],
+        silent: false
+      };
+      if (navigator.serviceWorker && navigator.serviceWorker.ready) {
+        navigator.serviceWorker.ready.then(reg => {
+          reg.showNotification(title, opts);
+        }).catch(() => {
+          try { new Notification(title, opts); } catch (e) {}
+        });
+      } else {
+        try { new Notification(title, opts); } catch (e) {}
+      }
+    }
+
+    function testProximityNotification() {
+      if (!('Notification' in window)) {
+        playChimeSound();
+        showToast('このブラウザはシステム通知に非対応です（音のみ再生）', '⚠️');
+        return;
+      }
+      const runTest = () => {
+        const sample = currentFocusTarget || customers[0];
+        if (!sample) return;
+        const distM = (sample.distKm && sample.distKm < 999) ? Math.round(sample.distKm * 1000) : proxDistMeters;
+        sendSystemProximityAlert(sample, distM);
+        updateProximityUI();
+      };
+      if (Notification.permission === 'default') {
+        Notification.requestPermission().then(p => {
+          if (p === 'granted') runTest();
+          else { showToast('通知が許可されませんでした', '⚠️'); updateProximityUI(); }
+        });
+      } else if (Notification.permission === 'granted') {
+        runTest();
+      } else {
+        showToast('ブラウザ設定から通知を許可してください', '⚠️');
+      }
+    }
+
+    function checkProximityNotification() {
+      if (!proxEnabled || !currentGPS || !currentGPS.lat) return;
+      const now = Date.now();
+      const near = customers.find(c =>
+        c.done === 0 && !isSkip(c) && passesRule(c) &&
+        c.distKm !== undefined && (c.distKm * 1000) <= proxDistMeters
+      );
+      if (!near) return;
+      const last = proxNotifiedAt[near.id] || 0;
+      if (now - last < 15 * 60 * 1000) return; // 同一顧客は15分クールダウン
+      proxNotifiedAt[near.id] = now;
+      sendSystemProximityAlert(near, Math.round(near.distKm * 1000));
+    }
+
+    // =========================================================================
     // ☁️ GASリアルタイム同期モード（任意。未設定時は完全従来動作）
     // =========================================================================
     const GAS_URL_KEY = 'yoshimachi_gas_url';
@@ -2111,6 +2287,7 @@
       renderFocusCard();
       renderList();
       updateProgress();
+      checkProximityNotification();
     }
 
 

@@ -1,5 +1,5 @@
 // Service Worker for Delivery Navi PWA (Network-First strategy to ensure latest privacy-cleared code)
-const CACHE_NAME = 'delivery-navi-v21-last-buy-badge';
+const CACHE_NAME = 'delivery-navi-v22-proximity-alert';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
@@ -65,6 +65,18 @@ self.addEventListener('fetch', (event) => {
       }).catch(() => null);
 
       return cachedResponse || fetchPromise;
+    })
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  event.waitUntil(
+    clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
+      for (const client of clientList) {
+        if ('focus' in client) return client.focus();
+      }
+      if (clients.openWindow) return clients.openWindow('./');
     })
   );
 });
