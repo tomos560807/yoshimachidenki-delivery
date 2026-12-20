@@ -1,5 +1,5 @@
 // Service Worker for Delivery Navi PWA (Network-First strategy to ensure latest privacy-cleared code)
-const CACHE_NAME = 'delivery-navi-v22-proximity-alert';
+const CACHE_NAME = 'delivery-navi-v23-large-prox-alert';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
