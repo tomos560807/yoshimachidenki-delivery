@@ -297,7 +297,7 @@ function formatDisplayDate(val) {
 function formatDisplayTime(val) {
   if (!val) return "";
   if (val instanceof Date) {
-    return Utilities.formatDate(val, "Asia/Tokyo", "HH:mm");
+    return Utilities.formatDate(val, "Asia/Tokyo", "yyyy/MM/dd HH:mm:ss");
   }
   return String(val);
 }

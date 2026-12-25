@@ -513,6 +513,167 @@
     }
     .toast.show { opacity: 1; }
 
+    /* ==========================================================================
+       6. History / Delivery Order View (配った順番・履歴画面)
+       ========================================================================== */
+    .view-switch-bar {
+      display: flex;
+      background: #e2e8f0;
+      padding: 3px;
+      gap: 3px;
+      border-bottom: 1px solid #cbd5e1;
+      flex-shrink: 0;
+    }
+    .view-switch-btn {
+      flex: 1;
+      border: none;
+      background: transparent;
+      color: #475569;
+      font-size: 12px;
+      font-weight: 800;
+      padding: 7px 8px;
+      border-radius: 8px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      transition: all 0.15s ease;
+    }
+    .view-switch-btn.active {
+      background: #1e3a8a;
+      color: #fff;
+      box-shadow: 0 1px 4px rgba(30, 58, 138, 0.3);
+    }
+    .history-viewport {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      background: #f8fafc;
+    }
+    .history-viewport.hidden { display: none; }
+    .main-viewport.hidden { display: none; }
+    .history-controls {
+      background: #fff;
+      padding: 8px 12px;
+      border-bottom: 1px solid #e2e8f0;
+      flex-shrink: 0;
+    }
+    .history-preset-row {
+      display: flex;
+      gap: 5px;
+      flex-wrap: wrap;
+      margin-bottom: 7px;
+    }
+    .hist-chip {
+      border: 1px solid #cbd5e1;
+      background: #f1f5f9;
+      color: #334155;
+      font-size: 11px;
+      font-weight: 800;
+      padding: 4px 10px;
+      border-radius: 12px;
+      cursor: pointer;
+    }
+    .hist-chip.active {
+      background: #0284c7;
+      color: #fff;
+      border-color: #0284c7;
+    }
+    .history-date-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      margin-bottom: 6px;
+    }
+    .history-date-input {
+      flex: 1;
+      min-width: 0;
+      padding: 5px 6px;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 700;
+      color: #0f172a;
+      background: #f8fafc;
+    }
+    .history-summary-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11px;
+      color: #334155;
+      background: #eff6ff;
+      border: 1px solid #bfdbfe;
+      border-radius: 8px;
+      padding: 5px 9px;
+      gap: 6px;
+    }
+    .history-map-area {
+      height: 175px;
+      width: 100%;
+      background: #cbd5e1;
+      border-bottom: 2px solid #0284c7;
+      position: relative;
+      flex-shrink: 0;
+    }
+    .history-map-area.collapsed {
+      height: 0;
+      min-height: 0;
+      border-bottom: none;
+      overflow: hidden;
+    }
+    .history-scroll-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 8px 10px;
+      -webkit-overflow-scrolling: touch;
+    }
+    .hist-card {
+      background: #fff;
+      border: 1px solid #e2e8f0;
+      border-left: 4px solid #10b981;
+      border-radius: 10px;
+      padding: 8px 10px;
+      margin-bottom: 7px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      box-shadow: 0 1px 2px rgba(0,0,0,0.03);
+      cursor: pointer;
+    }
+    .hist-card.is-post { border-left-color: #0284c7; }
+    .hist-card:active { transform: scale(0.99); }
+    .hist-order-badge {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      background: #1e3a8a;
+      color: #fff;
+      font-size: 12px;
+      font-weight: 900;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .hist-pin-num {
+      background: #1e3a8a;
+      color: #fff;
+      border: 2px solid #fff;
+      border-radius: 50%;
+      width: 22px;
+      height: 22px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 10px;
+      font-weight: 900;
+      box-shadow: 0 2px 5px rgba(0,0,0,0.45);
+    }
+
     /* 特大接近アラートバナー（画面表示中用） */
     .prox-big-banner {
       position: fixed;
@@ -607,8 +768,18 @@
       <span id="lblFilterRule" onclick="openFilterModal()" style="font-size:9.5px; color:#64748b; text-decoration:underline dotted;">📍 最短未訪問先を自動案内</span>
     </div>
 
+    <!-- Screen Switcher Buttons (配布ナビ ⇄ 配った順番・履歴) -->
+    <div class="view-switch-bar">
+      <button id="btnViewNavi" class="view-switch-btn active" onclick="switchAppView('navi')">
+        <span>🧭</span><span>配布ナビ</span>
+      </button>
+      <button id="btnViewHistory" class="view-switch-btn" onclick="switchAppView('history')">
+        <span>📜</span><span>配った順番・履歴</span>
+      </button>
+    </div>
+
     <!-- Main Viewport Area -->
-    <main class="main-viewport">
+    <main id="naviViewport" class="main-viewport">
       <!-- 1. Embedded Split Google Maps / MyMap Area (Optional In-App) -->
       <div id="inAppMapArea" class="inapp-map-area">
         <button onclick="openExternalGoogleMaps()" class="inapp-map-overlay-btn">↗ Googleマップアプリで開く</button>
@@ -684,6 +855,37 @@
         <!-- Rendered by JS -->
       </div>
     </main>
+
+    <!-- History / Delivery Order Viewport -->
+    <section id="historyViewport" class="history-viewport hidden">
+      <div class="history-controls">
+        <div class="history-preset-row">
+          <button id="histPresetToday" class="hist-chip active" onclick="setHistoryPreset('today')">今日</button>
+          <button id="histPresetYesterday" class="hist-chip" onclick="setHistoryPreset('yesterday')">昨日</button>
+          <button id="histPreset7d" class="hist-chip" onclick="setHistoryPreset('7days')">直近7日</button>
+          <button id="histPresetAll" class="hist-chip" onclick="setHistoryPreset('all')">全期間</button>
+          <button id="histSortBtn" class="hist-chip" onclick="toggleHistorySort()" style="margin-left:auto; background:#fef3c7; color:#92400e; border-color:#fcd34d;">⬆️ 配った順</button>
+        </div>
+        <div class="history-date-row">
+          <input type="date" id="histStartDate" class="history-date-input" onchange="onHistoryDateManualChange()">
+          <span style="color:#64748b; font-weight:800;">〜</span>
+          <input type="date" id="histEndDate" class="history-date-input" onchange="onHistoryDateManualChange()">
+          <button id="histMapToggleBtn" class="hist-chip" onclick="toggleHistoryMap()" style="flex-shrink:0; background:#e0f2fe; color:#0369a1; border-color:#7dd3fc;">🗺️ 地図</button>
+        </div>
+        <div class="history-summary-bar">
+          <span id="histSummaryText" style="font-weight:800;">📦 0件（手渡し 0 / 投函 0）</span>
+          <span id="histNoDateNote" style="font-size:10px; color:#64748b;"></span>
+        </div>
+      </div>
+
+      <div id="historyMapArea" class="history-map-area">
+        <div id="historyLeafletMap" style="width:100%; height:100%; z-index:1;"></div>
+      </div>
+
+      <div id="historyScrollList" class="history-scroll-list">
+        <!-- Rendered by JS -->
+      </div>
+    </section>
 
     <!-- Setup & Project Management Modal -->
     <div id="setupModal" class="modal-backdrop hidden" onclick="closeSetupModal()">
@@ -1352,6 +1554,27 @@
       }
     }
 
+    function formatFullTimestamp(d) {
+      const dt = d || new Date();
+      const y = dt.getFullYear();
+      const m = String(dt.getMonth() + 1).padStart(2, '0');
+      const day = String(dt.getDate()).padStart(2, '0');
+      const hh = String(dt.getHours()).padStart(2, '0');
+      const mm = String(dt.getMinutes()).padStart(2, '0');
+      const ss = String(dt.getSeconds()).padStart(2, '0');
+      return `${y}/${m}/${day} ${hh}:${mm}:${ss}`;
+    }
+
+    function normalizeExcelTimeCell(val) {
+      if (val === undefined || val === null || val === '') return '';
+      if (val instanceof Date && !isNaN(val.getTime())) return formatFullTimestamp(val);
+      if (typeof val === 'number' && val > 20000) {
+        const dt = new Date(Math.round((val - 25569) * 86400 * 1000));
+        return formatFullTimestamp(dt);
+      }
+      return String(val).trim();
+    }
+
     // =========================================================================
     // 🎁 One-Tap Hand / Post / Absent Actions
     // =========================================================================
@@ -1363,7 +1586,7 @@
 
       currentFocusTarget.done = 1;
       currentFocusTarget.doneType = type;
-      currentFocusTarget.time = timeStr;
+      currentFocusTarget.time = formatFullTimestamp(now);
       gasPost(currentFocusTarget, 1, type);
 
       if (type === 'hand') showToast(`🎁 ${currentFocusTarget.name} 様へ手渡し完了！(${timeStr})`);
@@ -1385,11 +1608,9 @@
       if (!currentFocusTarget) return;
 
       const now = new Date();
-      const timeStr = `${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
-
       currentFocusTarget.done = 0;
       currentFocusTarget.doneType = 'absent';
-      currentFocusTarget.time = timeStr;
+      currentFocusTarget.time = formatFullTimestamp(now);
       gasPost(currentFocusTarget, 0, 'absent');
 
       showToast(`⚠️ ${currentFocusTarget.name} 様 不在を記録しました`);
@@ -1499,6 +1720,7 @@
             const planFlag = r[4];      // E列: 配布予定 (0なら「配らない」設定)
             const procMemo = String(r[17] || "").trim(); // R列: 処理（手渡し/投函/不在/配らない）
             const pR = r[13], pF = r[14], pM = r[15];    // N/O/P列: 購買履歴
+            const updatedTs = normalizeExcelTimeCell(r[19]); // T列: 更新日時
 
             let doneType = 'none';
             if (procMemo.indexOf('配らない') > -1 || (planFlag === 0 || planFlag === '0')) doneType = 'skip';
@@ -1520,7 +1742,7 @@
               coords: coords,
               done: (doneFlag == 1) ? 1 : 0,
               doneType: doneType,
-              time: ""
+              time: updatedTs
             });
           }
 
@@ -2209,6 +2431,17 @@
 
         // サンプル案件またはGASライブ案件が開かれている場合は、サーバーデータで丸ごと置き換え（Excel不要）
         if (activeProjectId === SAMPLE_PROJ_ID || activeProjectId === GAS_PROJ_ID) {
+          const prevTimeById = {};
+          customers.forEach(c => {
+            if (c.time && /\d{4}[-/]\d{1,2}[-/]\d{1,2}/.test(String(c.time))) {
+              prevTimeById[String(c.id)] = c.time;
+            }
+          });
+          mapped.forEach(sc => {
+            if ((!sc.time || !/\d{4}[-/]\d{1,2}[-/]\d{1,2}/.test(sc.time)) && prevTimeById[String(sc.id)]) {
+              sc.time = prevTimeById[String(sc.id)];
+            }
+          });
           let gasProj = projectsMeta.find(p => p.id === GAS_PROJ_ID);
           if (!gasProj) {
             gasProj = {
@@ -2272,6 +2505,9 @@
             if (c.done !== 1 && c.doneType !== 'absent') { c.done = 0; c.doneType = 'absent'; changed++; }
           } else if (c.done === 1 || c.doneType === 'skip' || c.doneType === 'absent') {
             c.done = 0; c.doneType = 'none'; changed++;
+          }
+          if (sc.time && (/\d{4}[-/]\d{1,2}[-/]\d{1,2}/.test(sc.time) || !c.time)) {
+            c.time = sc.time;
           }
         });
 
@@ -2505,6 +2741,319 @@
       t.textContent = msg;
       t.classList.add('show');
       setTimeout(() => { t.classList.remove('show'); }, 2200);
+    }
+
+    // =========================================================================
+    // 📜 画面切替 ＆ 配った順番・履歴ビュー
+    // =========================================================================
+    let currentAppView = 'navi';
+    let historyPresetMode = 'today';
+    let historySortAsc = true;
+    let historyMapVisible = true;
+    let historyLeafletMap = null;
+    let historyMapLayerGroup = null;
+
+    function toInputDateStr(d) {
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return `${y}-${m}-${day}`;
+    }
+
+    function parseDeliveryTimestamp(ts) {
+      const s = String(ts || '').trim();
+      if (!s) return null;
+      const m = s.match(/(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[T\s]+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?/);
+      if (m) {
+        const y = parseInt(m[1], 10);
+        const mo = parseInt(m[2], 10);
+        const d = parseInt(m[3], 10);
+        const hh = m[4] ? parseInt(m[4], 10) : 0;
+        const mm = m[5] ? parseInt(m[5], 10) : 0;
+        const ss = m[6] ? parseInt(m[6], 10) : 0;
+        const dt = new Date(y, mo - 1, d, hh, mm, ss);
+        const dateKey = `${String(y).padStart(4, '0')}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+        const hasTime = !!m[4];
+        const timeLabel = hasTime
+          ? `${String(mo).padStart(2, '0')}/${String(d).padStart(2, '0')} ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`
+          : `${String(mo).padStart(2, '0')}/${String(d).padStart(2, '0')}`;
+        return { dateKey, timeLabel, ms: dt.getTime(), hasDate: true };
+      }
+      const hm = s.match(/^(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?$/);
+      if (hm) {
+        const hh = parseInt(hm[1], 10);
+        const mm = parseInt(hm[2], 10);
+        return {
+          dateKey: '',
+          timeLabel: `日付不明 ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`,
+          ms: hh * 3600 + mm * 60,
+          hasDate: false
+        };
+      }
+      return null;
+    }
+
+    function switchAppView(view) {
+      currentAppView = (view === 'history') ? 'history' : 'navi';
+      const naviEl = document.getElementById('naviViewport');
+      const histEl = document.getElementById('historyViewport');
+      const btnNavi = document.getElementById('btnViewNavi');
+      const btnHist = document.getElementById('btnViewHistory');
+
+      if (currentAppView === 'history') {
+        if (naviEl) naviEl.classList.add('hidden');
+        if (histEl) histEl.classList.remove('hidden');
+        if (btnNavi) btnNavi.classList.remove('active');
+        if (btnHist) btnHist.classList.add('active');
+        initHistoryDatesIfNeeded();
+        renderHistoryView();
+      } else {
+        if (histEl) histEl.classList.add('hidden');
+        if (naviEl) naviEl.classList.remove('hidden');
+        if (btnHist) btnHist.classList.remove('active');
+        if (btnNavi) btnNavi.classList.add('active');
+        if (isInAppSplitOpen && leafletMap) {
+          setTimeout(() => leafletMap.invalidateSize(), 60);
+        }
+      }
+    }
+
+    function initHistoryDatesIfNeeded() {
+      const sEl = document.getElementById('histStartDate');
+      const eEl = document.getElementById('histEndDate');
+      if (sEl && eEl && !sEl.value && !eEl.value) {
+        setHistoryPreset('today', true);
+      }
+    }
+
+    function updateHistoryPresetChips() {
+      const map = {
+        today: 'histPresetToday',
+        yesterday: 'histPresetYesterday',
+        '7days': 'histPreset7d',
+        all: 'histPresetAll'
+      };
+      Object.keys(map).forEach(k => {
+        const el = document.getElementById(map[k]);
+        if (!el) return;
+        if (historyPresetMode === k) el.classList.add('active');
+        else el.classList.remove('active');
+      });
+    }
+
+    function setHistoryPreset(mode, skipRender) {
+      historyPresetMode = mode;
+      const sEl = document.getElementById('histStartDate');
+      const eEl = document.getElementById('histEndDate');
+      const now = new Date();
+      if (mode === 'today') {
+        const d = toInputDateStr(now);
+        if (sEl) sEl.value = d;
+        if (eEl) eEl.value = d;
+      } else if (mode === 'yesterday') {
+        const y = new Date(now);
+        y.setDate(y.getDate() - 1);
+        const d = toInputDateStr(y);
+        if (sEl) sEl.value = d;
+        if (eEl) eEl.value = d;
+      } else if (mode === '7days') {
+        const st = new Date(now);
+        st.setDate(st.getDate() - 6);
+        if (sEl) sEl.value = toInputDateStr(st);
+        if (eEl) eEl.value = toInputDateStr(now);
+      } else if (mode === 'all') {
+        if (sEl) sEl.value = '';
+        if (eEl) eEl.value = '';
+      }
+      updateHistoryPresetChips();
+      if (!skipRender) renderHistoryView();
+    }
+
+    function onHistoryDateManualChange() {
+      const sEl = document.getElementById('histStartDate');
+      const eEl = document.getElementById('histEndDate');
+      if (sEl && eEl && sEl.value && eEl.value && sEl.value > eEl.value) {
+        eEl.value = sEl.value;
+      }
+      historyPresetMode = 'custom';
+      updateHistoryPresetChips();
+      renderHistoryView();
+    }
+
+    function toggleHistorySort() {
+      historySortAsc = !historySortAsc;
+      const btn = document.getElementById('histSortBtn');
+      if (btn) {
+        btn.textContent = historySortAsc ? '⬆️ 配った順' : '⬇️ 新しい順';
+      }
+      renderHistoryView();
+    }
+
+    function toggleHistoryMap() {
+      historyMapVisible = !historyMapVisible;
+      const area = document.getElementById('historyMapArea');
+      const btn = document.getElementById('histMapToggleBtn');
+      if (area) {
+        if (historyMapVisible) area.classList.remove('collapsed');
+        else area.classList.add('collapsed');
+      }
+      if (btn) {
+        btn.style.background = historyMapVisible ? '#e0f2fe' : '#f1f5f9';
+        btn.style.color = historyMapVisible ? '#0369a1' : '#64748b';
+      }
+      if (historyMapVisible) {
+        renderHistoryView();
+      }
+    }
+
+    function jumpToCustomerFromHistory(custId) {
+      const found = customers.find(x => String(x.id) === String(custId));
+      if (!found) return;
+      currentFocusTarget = found;
+      switchAppView('navi');
+      renderFocusCard();
+      renderList();
+      showToast(`🎯 ${found.name} 様を選択しました`);
+    }
+
+    function renderHistoryView() {
+      const listEl = document.getElementById('historyScrollList');
+      const sumEl = document.getElementById('histSummaryText');
+      const noteEl = document.getElementById('histNoDateNote');
+      if (!listEl) return;
+
+      const startVal = (document.getElementById('histStartDate') || {}).value || '';
+      const endVal = (document.getElementById('histEndDate') || {}).value || '';
+      const isAll = (historyPresetMode === 'all') || (!startVal && !endVal);
+
+      let noDateCount = 0;
+      const matched = [];
+      customers.forEach(c => {
+        if (c.done !== 1) return;
+        const parsed = parseDeliveryTimestamp(c.time);
+        if (!parsed || !parsed.hasDate) {
+          noDateCount++;
+          if (isAll) {
+            matched.push({ c, parsed });
+          }
+          return;
+        }
+        if (startVal && parsed.dateKey < startVal) return;
+        if (endVal && parsed.dateKey > endVal) return;
+        matched.push({ c, parsed });
+      });
+
+      // まず配った順番（古い順）でソートして順番番号を確定
+      matched.sort((a, b) => {
+        const aHas = !!(a.parsed && a.parsed.hasDate);
+        const bHas = !!(b.parsed && b.parsed.hasDate);
+        if (aHas !== bHas) return aHas ? -1 : 1;
+        const aMs = a.parsed ? a.parsed.ms : 0;
+        const bMs = b.parsed ? b.parsed.ms : 0;
+        if (aMs !== bMs) return aMs - bMs;
+        return (a.c.row || 0) - (b.c.row || 0);
+      });
+      matched.forEach((item, idx) => { item.orderNo = idx + 1; });
+
+      const handCnt = matched.filter(it => it.c.doneType !== 'post').length;
+      const postCnt = matched.filter(it => it.c.doneType === 'post').length;
+      if (sumEl) {
+        sumEl.textContent = `📦 ${matched.length}件（🎁手渡し ${handCnt} / 📬投函 ${postCnt}）`;
+      }
+      if (noteEl) {
+        noteEl.textContent = (!isAll && noDateCount > 0) ? `※日付なし ${noDateCount}件` : '';
+      }
+
+      const displayList = historySortAsc ? matched : [...matched].reverse();
+      listEl.innerHTML = '';
+
+      if (displayList.length === 0) {
+        listEl.innerHTML = `
+          <div style="text-align:center; padding:32px 16px; color:#64748b; font-size:12px;">
+            <div style="font-size:28px; margin-bottom:6px;">📭</div>
+            <div style="font-weight:800; color:#334155; margin-bottom:4px;">指定した期間に配布記録がありません</div>
+            <div>日付や「全期間」を切り替えて確認してください</div>
+          </div>`;
+      } else {
+        displayList.forEach(({ c, parsed, orderNo }) => {
+          const isPost = c.doneType === 'post';
+          const badgeIcon = isPost ? '📬 投函' : '🎁 手渡し';
+          const timeText = parsed ? parsed.timeLabel : '時刻なし';
+          const card = document.createElement('div');
+          card.className = `hist-card ${isPost ? 'is-post' : ''}`;
+          card.innerHTML = `
+            <div class="hist-order-badge" style="background:${isPost ? '#0284c7' : '#059669'};">${orderNo}</div>
+            <div style="flex:1; min-width:0;">
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:2px;">
+                <span style="font-size:13.5px; font-weight:900; color:#0f172a; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${c.name} 様</span>
+                <span style="font-size:10px; font-weight:800; color:#475569; font-family:monospace; flex-shrink:0;">🕒 ${timeText}</span>
+              </div>
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+                <span style="font-size:11px; color:#475569; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">📍 ${c.addr}</span>
+                <span style="font-size:10px; font-weight:800; padding:1px 6px; border-radius:8px; background:${isPost ? '#e0f2fe' : '#dcfce7'}; color:${isPost ? '#0369a1' : '#166534'}; flex-shrink:0;">${badgeIcon}</span>
+              </div>
+            </div>
+          `;
+          card.onclick = () => jumpToCustomerFromHistory(c.id);
+          listEl.appendChild(card);
+        });
+      }
+
+      renderHistoryMap(matched);
+    }
+
+    function renderHistoryMap(orderedItems) {
+      if (!historyMapVisible || !window.L) return;
+      const el = document.getElementById('historyLeafletMap');
+      if (!el) return;
+
+      if (!historyLeafletMap) {
+        historyLeafletMap = L.map(el, { zoomControl: false, attributionControl: false });
+        L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg', {
+          maxNativeZoom: 18,
+          maxZoom: 19
+        }).addTo(historyLeafletMap);
+        historyMapLayerGroup = L.layerGroup().addTo(historyLeafletMap);
+      }
+
+      historyMapLayerGroup.clearLayers();
+      setTimeout(() => { if (historyLeafletMap) historyLeafletMap.invalidateSize(); }, 40);
+
+      const coordsList = [];
+      orderedItems.forEach(({ c, parsed, orderNo }) => {
+        if (!c.coords || !c.coords.lat || !c.coords.lng) return;
+        const pt = [c.coords.lat, c.coords.lng];
+        coordsList.push(pt);
+        const isPost = c.doneType === 'post';
+        const icon = L.divIcon({
+          className: '',
+          html: `<div class="hist-pin-num" style="background:${isPost ? '#0284c7' : '#059669'};">${orderNo}</div>`,
+          iconSize: [22, 22],
+          iconAnchor: [11, 11]
+        });
+        const timeText = parsed ? parsed.timeLabel : '';
+        const marker = L.marker(pt, { icon })
+          .bindPopup(`<b>#${orderNo} ${c.name} 様</b><br>${c.addr}<br><small>${isPost ? '📬 投函' : '🎁 手渡し'} ${timeText}</small>`);
+        historyMapLayerGroup.addLayer(marker);
+      });
+
+      if (coordsList.length >= 2) {
+        const line = L.polyline(coordsList, {
+          color: '#facc15',
+          weight: 3,
+          dashArray: '6, 5',
+          opacity: 0.9
+        });
+        historyMapLayerGroup.addLayer(line);
+      }
+
+      if (coordsList.length === 1) {
+        historyLeafletMap.setView(coordsList[0], 17, { animate: false });
+      } else if (coordsList.length >= 2) {
+        historyLeafletMap.fitBounds(L.latLngBounds(coordsList), { padding: [22, 22], maxZoom: 17, animate: false });
+      } else {
+        historyLeafletMap.setView([SHOP_BASE.lat, SHOP_BASE.lng], 15, { animate: false });
+      }
     }
   </script>
 </body>
