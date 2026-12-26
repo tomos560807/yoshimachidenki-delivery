@@ -790,8 +790,8 @@
       <!-- 2. Split-Screen Focus Target Card (Thumb-Friendly, Giant Buttons) -->
       <section class="split-focus-panel">
         <div class="focus-header-row">
-          <span class="focus-badge-title">
-            <span style="font-size:12px;">🎯</span> 次の最短訪問先 (近隣自動ソート)
+          <span id="txtFocusTitle" class="focus-badge-title">
+            <span style="font-size:12px;">🎯</span> 次の最適ルート先 (一筆書き順)
           </span>
           <span id="txtFocusDist" class="focus-dist-tag">距離計算中...</span>
         </div>
@@ -813,10 +813,16 @@
         </div>
 
         <!-- GIANT Navigation Button: Sends target to Google Maps in split window -->
-        <button onclick="navCurrentTarget()" class="giant-nav-btn">
-          <span style="font-size:17px;">🧭</span>
-          <span>Googleマップで案内開始 (目的地切替)</span>
-        </button>
+        <div style="display:flex; gap:6px; margin-bottom:6px;">
+          <button onclick="navCurrentTarget()" class="giant-nav-btn" style="flex:1; margin-bottom:0;">
+            <span style="font-size:17px;">🧭</span>
+            <span>Googleマップで案内</span>
+          </button>
+          <button onclick="navMultiRoute()" id="btnNavMultiRoute" style="background:#0284c7; color:#fff; border:none; border-radius:12px; padding:0 11px; font-size:11px; font-weight:900; cursor:pointer; box-shadow:0 3px 8px rgba(2,132,199,0.3); display:flex; flex-direction:column; align-items:center; justify-content:center; line-height:1.15; flex-shrink:0;" title="次の最大5軒を一気にGoogleマップの経由地ルートにセットして案内します">
+            <span>🗺️ 連続ルート</span>
+            <span style="font-size:9.5px; opacity:0.9;">(次の5軒)</span>
+          </button>
+        </div>
 
         <!-- GIANT Action Row: One-tap done / absent -->
         <div class="giant-action-row">
@@ -847,7 +853,7 @@
           <button onclick="setListFilter('absent')" id="fltAbsent" style="background:#e2e8f0; color:#475569; border:none; padding:2px 8px; border-radius:10px; font-size:10px; font-weight:700; cursor:pointer;">不在 (<span id="cntAbsent">0</span>)</button>
           <button onclick="setListFilter('skip')" id="fltSkip" style="background:#e2e8f0; color:#475569; border:none; padding:2px 8px; border-radius:10px; font-size:10px; font-weight:700; cursor:pointer;">🚫 配らない (<span id="cntSkip">0</span>)</button>
         </div>
-        <span style="font-size:10px; color:#64748b;">タップで対象選択</span>
+        <button onclick="toggleSortMode()" id="btnSortMode" style="background:#059669; color:#fff; border:none; padding:3px 8px; border-radius:10px; font-size:10px; font-weight:800; cursor:pointer; flex-shrink:0;" title="一筆書きの最適ルート順と、現在地からの直線距離順を切り替えます">🧭 最適ルート順</button>
       </div>
 
       <!-- 4. Scrollable List of All Customers -->
@@ -1221,6 +1227,133 @@
       }
     }
 
+    const SORT_MODE_KEY = 'yoshimachi_sort_mode_v1';
+    let sortMode = 'route'; // 'route' (一筆書き最適ルート順) | 'dist' (現在地からの直線距離順)
+    let routeTotalKm = 0;
+    try {
+      const savedSort = localStorage.getItem(SORT_MODE_KEY);
+      if (savedSort === 'dist' || savedSort === 'route') sortMode = savedSort;
+    } catch (e) {}
+
+    function toggleSortMode() {
+      sortMode = (sortMode === 'route') ? 'dist' : 'route';
+      try { localStorage.setItem(SORT_MODE_KEY, sortMode); } catch (e) {}
+      currentFocusTarget = null;
+      recalculateDistances();
+      showToast(sortMode === 'route'
+        ? `🧭 最適ルート順（総距離 ${routeTotalKm.toFixed(1)}km）に並び替えました`
+        : '📍 現在地からの直線距離順に並び替えました');
+    }
+
+    function updateSortModeUI() {
+      const btn = document.getElementById('btnSortMode');
+      if (btn) {
+        if (sortMode === 'route') {
+          btn.textContent = '🧭 最適ルート順';
+          btn.style.background = '#059669';
+          btn.style.color = '#fff';
+        } else {
+          btn.textContent = '📍 近い順';
+          btn.style.background = '#475569';
+          btn.style.color = '#fff';
+        }
+      }
+      const titleEl = document.getElementById('txtFocusTitle');
+      if (titleEl) {
+        titleEl.innerHTML = (sortMode === 'route')
+          ? `<span style="font-size:12px;">🧭</span> 次の最適ルート先 (${routeTotalKm > 0 ? '総距離 ' + routeTotalKm.toFixed(1) + 'km' : '一筆書き'})`
+          : `<span style="font-size:12px;">🎯</span> 次の最短訪問先 (直線距離順)`;
+      }
+    }
+
+    // 最近傍法 + 2-opt による一筆書き最適ルート算出
+    function optimizeRouteOrder(startLat, startLng, targetList) {
+      const n = targetList.length;
+      if (n <= 1) {
+        if (n === 1) {
+          targetList[0].legDistKm = targetList[0].distKm;
+          targetList[0].legDistStr = targetList[0].distStr;
+        }
+        return { ordered: targetList.slice(), totalKm: n === 1 ? targetList[0].distKm : 0 };
+      }
+
+      // 1. Nearest Neighbor (現在地から最も近い未訪問先を1番目にし、以降直前の点から近い順に連結)
+      const used = new Array(n).fill(false);
+      const order = [];
+      let curLat = startLat;
+      let curLng = startLng;
+
+      for (let step = 0; step < n; step++) {
+        let bestIdx = -1;
+        let bestD = Infinity;
+        for (let i = 0; i < n; i++) {
+          if (used[i]) continue;
+          const d = calcDistanceKm(curLat, curLng, targetList[i].coords.lat, targetList[i].coords.lng);
+          if (d < bestD) {
+            bestD = d;
+            bestIdx = i;
+          }
+        }
+        used[bestIdx] = true;
+        order.push(bestIdx);
+        curLat = targetList[bestIdx].coords.lat;
+        curLng = targetList[bestIdx].coords.lng;
+      }
+
+      // 距離行列を事前計算して2-optを高速化
+      const distFromStart = targetList.map(c => calcDistanceKm(startLat, startLng, c.coords.lat, c.coords.lng));
+      const dMat = new Array(n);
+      for (let i = 0; i < n; i++) {
+        dMat[i] = new Float64Array(n);
+        for (let j = i + 1; j < n; j++) {
+          const d = calcDistanceKm(targetList[i].coords.lat, targetList[i].coords.lng, targetList[j].coords.lat, targetList[j].coords.lng);
+          dMat[i][j] = d;
+        }
+      }
+      const getD = (a, b) => (a === b ? 0 : (a < b ? dMat[a][b] : dMat[b][a]));
+
+      // 2. 2-opt 局所探索 (交差や無駄な往復を解消、最大120パス)
+      const maxWindow = n > 350 ? 80 : n;
+      for (let pass = 0; pass < 120; pass++) {
+        let improved = false;
+        for (let i = 0; i < n - 1; i++) {
+          const prevDist = (i === 0) ? distFromStart[order[0]] : getD(order[i - 1], order[i]);
+          const jLimit = Math.min(n - 1, i + maxWindow);
+          for (let j = i + 1; j <= jLimit; j++) {
+            const afterDist = (j < n - 1) ? getD(order[j], order[j + 1]) : 0;
+            const newFirstDist = (i === 0) ? distFromStart[order[j]] : getD(order[i - 1], order[j]);
+            const newLastDist = (j < n - 1) ? getD(order[i], order[j + 1]) : 0;
+
+            if (newFirstDist + newLastDist + 1e-6 < prevDist + afterDist) {
+              // order[i..j] を反転
+              let l = i, r = j;
+              while (l < r) {
+                const tmp = order[l];
+                order[l] = order[r];
+                order[r] = tmp;
+                l++; r--;
+              }
+              improved = true;
+            }
+          }
+        }
+        if (!improved) break;
+      }
+
+      // 3. 区間距離・総距離を確定
+      let totalKm = 0;
+      const ordered = order.map((idx, pos) => {
+        const c = targetList[idx];
+        const leg = (pos === 0) ? distFromStart[idx] : getD(order[pos - 1], idx);
+        totalKm += leg;
+        c.legDistKm = leg;
+        c.legDistStr = leg < 1 ? `${Math.round(leg * 1000)}m` : `${leg.toFixed(1)}km`;
+        return c;
+      });
+
+      return { ordered, totalKm };
+    }
+
     function recalculateDistances() {
       customers.forEach(c => {
         if (c.coords && c.coords.lat && c.coords.lng) {
@@ -1230,10 +1363,29 @@
           c.distKm = 999999;
           c.distStr = "--";
         }
+        c.legDistKm = c.distKm;
+        c.legDistStr = c.distStr;
       });
 
-      // Sort Ascending (VBA S列昇順ソート)
-      customers.sort((a, b) => a.distKm - b.distKm);
+      routeTotalKm = 0;
+      if (sortMode === 'route') {
+        // 未訪問かつ対象条件に合う座標あり顧客を最適ルート順へ
+        const activeRouteTargets = customers.filter(c =>
+          c.done === 0 && !isSkip(c) && passesRule(c) && c.coords && c.coords.lat && c.coords.lng
+        );
+        const res = optimizeRouteOrder(currentGPS.lat, currentGPS.lng, activeRouteTargets);
+        routeTotalKm = res.totalKm;
+
+        const routeIdSet = new Set(res.ordered.map(c => String(c.id)));
+        const others = customers.filter(c => !routeIdSet.has(String(c.id)));
+        others.sort((a, b) => a.distKm - b.distKm);
+
+        customers = [...res.ordered, ...others];
+      } else {
+        // Sort Ascending (VBA S列昇順ソート)
+        customers.sort((a, b) => a.distKm - b.distKm);
+      }
+
       customers.forEach((c, idx) => c.seq = idx + 1);
 
       // すでに未完了のお客さんが選択中なら自動GPS更新でも選択を維持する
@@ -1250,6 +1402,7 @@
         currentFocusTarget = closestUnvisited || customers[0] || null;
       }
       updateFilterBadge();
+      updateSortModeUI();
 
       renderFocusCard();
       renderList();
@@ -1351,6 +1504,9 @@
           </div>
           <div class="mini-card-right">
             <span class="mini-dist">${c.distStr || ''}</span>
+            ${(sortMode === 'route' && c.done === 0 && !isSkip(c) && passesRule(c) && c.legDistStr && c.seq > 1)
+              ? `<span style="font-size:9px; color:#059669; font-weight:800;">前→+${c.legDistStr}</span>`
+              : ''}
             <span class="mini-status ${stClass}">${stText}</span>
           </div>
         `;
@@ -1436,6 +1592,35 @@
       }
     }
 
+    // 次の最大5軒を連続ルート（waypoints）でGoogleマップ案内
+    function navMultiRoute() {
+      const targets = customers.filter(c =>
+        c.done === 0 && !isSkip(c) && passesRule(c) && ((c.coords && c.coords.lat && c.coords.lng) || (c.addr && c.addr.trim()))
+      );
+      if (targets.length === 0) {
+        showToast('案内できる未訪問先がありません', '⚠️');
+        return;
+      }
+      let startIdx = 0;
+      if (currentFocusTarget) {
+        const idx = targets.findIndex(x => String(x.id) === String(currentFocusTarget.id));
+        if (idx >= 0) startIdx = idx;
+      }
+      const slice = targets.slice(startIdx, startIdx + 5);
+      const toParam = (c) => (c.coords && c.coords.lat && c.coords.lng)
+        ? `${c.coords.lat},${c.coords.lng}`
+        : c.addr.trim();
+
+      const dest = toParam(slice[slice.length - 1]);
+      const waypoints = slice.slice(0, -1).map(toParam);
+      let url = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(dest)}&travelmode=driving`;
+      if (waypoints.length > 0) {
+        url += `&waypoints=${encodeURIComponent(waypoints.join('|'))}`;
+      }
+      showToast(`🗺️ 次の${slice.length}軒の連続ルートをGoogleマップへ送信`, '✅');
+      setTimeout(() => { window.open(url, '_blank'); }, 200);
+    }
+
     // Toggle In-App Split View
     function toggleInAppSplit() {
       isInAppSplitOpen = !isInAppSplitOpen;
@@ -1458,6 +1643,7 @@
     let leafletSelfHalo = null;
     let leafletTargetMarker = null;
     let leafletRouteLine = null;
+    let leafletMultiRouteLayer = null;
     let lastMapTargetId = null;
 
     function ensureLeafletMap() {
@@ -1471,6 +1657,7 @@
         maxNativeZoom: 18,
         maxZoom: 19
       }).addTo(leafletMap);
+      leafletMultiRouteLayer = L.layerGroup().addTo(leafletMap);
       return leafletMap;
     }
 
@@ -1490,6 +1677,31 @@
         }).addTo(leafletMap).bindTooltip('現在地', { direction: 'top', offset: [0, -6], className: 'navi-pin-label' });
       } else {
         leafletSelfMarker.setLatLng(me);
+      }
+      if (leafletMultiRouteLayer) {
+        leafletMultiRouteLayer.clearLayers();
+        if (sortMode === 'route') {
+          const routePts = [me];
+          const upcoming = customers.filter(c => c.done === 0 && !isSkip(c) && passesRule(c) && c.coords && c.coords.lat && c.coords.lng).slice(0, 20);
+          upcoming.forEach((c, idx) => {
+            const pt = [c.coords.lat, c.coords.lng];
+            routePts.push(pt);
+            if (!currentFocusTarget || String(c.id) !== String(currentFocusTarget.id)) {
+              const m = L.marker(pt, {
+                icon: L.divIcon({
+                  className: '',
+                  html: `<div class="hist-pin-num" style="background:#059669; width:19px; height:19px; font-size:9.5px;">${c.seq}</div>`,
+                  iconSize: [19, 19],
+                  iconAnchor: [9, 9]
+                })
+              }).bindTooltip(`${c.seq}. ${c.name}様`, { direction: 'top', offset: [0, -8] });
+              leafletMultiRouteLayer.addLayer(m);
+            }
+          });
+          if (routePts.length >= 2) {
+            leafletMultiRouteLayer.addLayer(L.polyline(routePts, { color: '#facc15', weight: 3, dashArray: '5, 5', opacity: 0.9 }));
+          }
+        }
       }
       if (currentFocusTarget && currentFocusTarget.coords && currentFocusTarget.coords.lat) {
         const dest = [currentFocusTarget.coords.lat, currentFocusTarget.coords.lng];

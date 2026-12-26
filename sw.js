@@ -1,5 +1,5 @@
 // Service Worker for Delivery Navi PWA (Network-First strategy to ensure latest privacy-cleared code)
-const CACHE_NAME = 'delivery-navi-v25-history-order';
+const CACHE_NAME = 'delivery-navi-v26-optimal-route';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
